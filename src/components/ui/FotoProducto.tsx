@@ -14,7 +14,9 @@ interface Props {
 
 /** Foto del producto; si no hay URL o falla, muestra un mosaico ilustrado. */
 export function FotoProducto({ url, nombre, emoji, semilla, className = "" }: Props) {
-  const [error, setError] = useState(false);
+  // Recuerda QUÉ url falló: si la url cambia, se vuelve a intentar.
+  const [fallida, setFallida] = useState<string | null>(null);
+  const error = url !== null && fallida === url;
   const fondo = FONDOS[semilla % FONDOS.length];
 
   if (!url || error) {
@@ -34,7 +36,7 @@ export function FotoProducto({ url, nombre, emoji, semilla, className = "" }: Pr
       alt={nombre}
       loading="lazy"
       decoding="async"
-      onError={() => setError(true)}
+      onError={() => setFallida(url)}
       className={`object-cover ${className}`}
     />
   );

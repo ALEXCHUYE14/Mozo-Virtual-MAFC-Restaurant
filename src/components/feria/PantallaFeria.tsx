@@ -78,19 +78,19 @@ export function PantallaFeria({ mesa }: { mesa: number }) {
   ];
 
   return (
-    <div className="flex min-h-dvh flex-col bg-arena-50 px-4 py-4 sm:px-6 lg:h-dvh lg:min-h-[640px] lg:overflow-hidden lg:px-10 lg:py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex min-h-dvh flex-col bg-arena-50 px-4 py-4 sm:px-6 lg:px-10 lg:py-5">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <Logo tamano="lg" />
         <EstadoConexion estado={estado} />
       </header>
 
-      <main className="mt-4 grid flex-1 grid-cols-1 gap-6 sm:mt-6 lg:min-h-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-10">
+      <main className="mt-4 grid flex-1 grid-cols-1 gap-6 sm:mt-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-8">
         {/* QR */}
-        <section className="flex flex-col items-center justify-center rounded-[28px] bg-algarrobo-900 p-5 text-center text-arena-50 shadow-calida-lg sm:p-8 lg:rounded-[32px]">
-          <p className="font-display text-2xl font-semibold leading-tight sm:text-4xl xl:text-5xl">
+        <section className="flex flex-col items-center justify-center rounded-[28px] bg-algarrobo-900 p-5 text-center text-arena-50 shadow-calida-lg sm:p-7 lg:rounded-[32px]">
+          <p className="font-display text-2xl font-semibold leading-tight sm:text-4xl xl:text-5xl [@media(max-height:820px)]:lg:text-3xl">
             Escanéame y <span className="text-ceviche-300">haz tu pedido</span>
           </p>
-          <div className="mt-5 rounded-[24px] bg-white p-4 shadow-calida-lg sm:mt-6 sm:rounded-[28px] sm:p-5">
+          <div className="mt-5 rounded-[24px] bg-white p-4 shadow-calida-lg sm:rounded-[28px] sm:p-5">
             {url ? (
               <QRCodeSVG
                 value={url}
@@ -100,25 +100,25 @@ export function PantallaFeria({ mesa }: { mesa: number }) {
                 bgColor="#FFFFFF"
                 marginSize={0}
                 title="Código QR para abrir el chat"
-                className="h-[min(62vw,300px)] w-[min(62vw,300px)] lg:h-[min(36vh,340px)] lg:w-[min(36vh,340px)]"
+                className="h-[min(62vw,300px)] w-[min(62vw,300px)] lg:h-[min(32vh,340px)] lg:w-[min(32vh,340px)]"
               />
             ) : (
-              <div className="aspect-square w-[min(62vw,300px)] animate-pulso-suave rounded-2xl bg-arena-200 lg:w-[min(36vh,340px)]" />
+              <div className="aspect-square w-[min(62vw,300px)] animate-pulso-suave rounded-2xl bg-arena-200 lg:w-[min(32vh,340px)]" />
             )}
           </div>
-          <p className="mt-4 text-lg text-arena-200 sm:mt-5 sm:text-xl">
+          <p className="mt-4 text-lg text-arena-200 sm:text-xl">
             Mesa <strong className="text-white">{mesa}</strong> · sin descargar nada
           </p>
           <p className="mt-1 max-w-full break-all font-mono text-xs text-arena-400 sm:text-sm">{url.replace(/^https?:\/\//, "")}</p>
         </section>
 
         {/* Métricas + feed */}
-        <section className="flex min-w-0 flex-col gap-4 sm:gap-6">
+        <section className="flex min-w-0 flex-col gap-4 sm:gap-5">
           <div className="grid grid-cols-2 gap-3 sm:gap-5">
             {tarjetas.map(({ etiqueta, valor, Icono, acento }) => (
               <article key={etiqueta} className="tarjeta overflow-hidden p-3 sm:p-5">
                 <Icono className={`h-6 w-6 sm:h-8 sm:w-8 ${acento}`} aria-hidden />
-                <div className="mt-2 h-11 overflow-hidden sm:mt-3 sm:h-14 lg:h-[4.5rem]">
+                <div className="mt-2 h-11 overflow-hidden sm:mt-3 sm:h-14 lg:h-[4.5rem] [@media(max-height:820px)]:lg:h-14">
                   <Numero valor={valor} />
                 </div>
                 <p className="mt-1 text-sm font-medium leading-snug text-algarrobo-600 sm:mt-2 sm:text-lg">{etiqueta}</p>
@@ -126,12 +126,18 @@ export function PantallaFeria({ mesa }: { mesa: number }) {
             ))}
           </div>
 
-          <div className="tarjeta flex min-h-[18rem] flex-col p-4 sm:p-6 lg:min-h-0 lg:flex-1">
+          <div className="tarjeta flex min-h-[18rem] flex-col p-4 sm:p-6 lg:min-h-[14rem] lg:flex-1">
             <h2 className="flex items-center gap-2 text-lg font-bold">
               <span className="h-2.5 w-2.5 animate-pulso-suave rounded-full bg-ceviche-600" aria-hidden />
               Conversaciones en vivo
             </h2>
-            <ul className="mt-4 flex flex-1 flex-col gap-2.5 overflow-hidden" aria-live="polite" aria-label="Últimos mensajes">
+            <div className="relative mt-4 flex-1">
+            {/* En PC la lista no estira la pantalla: ocupa el espacio libre y lo que no cabe se desvanece abajo */}
+            <ul
+              className="flex h-full flex-col gap-2.5 overflow-hidden lg:absolute lg:inset-0 lg:[mask-image:linear-gradient(to_bottom,black_80%,transparent)]"
+              aria-live="polite"
+              aria-label="Últimos mensajes"
+            >
               {feed.length === 0 && (
                 <li className="m-auto text-center text-algarrobo-500">Escanea el QR y escribe el primer mensaje 👋</li>
               )}
@@ -164,18 +170,19 @@ export function PantallaFeria({ mesa }: { mesa: number }) {
                 ))}
               </AnimatePresence>
             </ul>
+            </div>
           </div>
         </section>
       </main>
 
-      <footer className="mt-6 flex flex-wrap items-end justify-between gap-4 border-t border-arena-200 pt-4 text-sm text-algarrobo-600 sm:text-base">
-        <div className="min-w-0">
-          <p className="font-display text-base font-semibold text-algarrobo-900 sm:text-xl">
+      <footer className="mt-5 flex shrink-0 flex-col gap-2 border-t border-arena-200 pt-3 text-sm text-algarrobo-600 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-base font-semibold leading-snug text-algarrobo-900 lg:text-lg">
             Análisis de la implementación de chatbots como herramienta de comunicación y atención al usuario
           </p>
-          <p className="mt-1">Universidad César Vallejo · Ingeniería de Sistemas</p>
+          <p className="mt-0.5">Universidad César Vallejo · Ingeniería de Sistemas</p>
         </div>
-        <p>
+        <p className="shrink-0">
           Desarrollado por <span className="font-semibold text-algarrobo-900">MAFC SOFTWARE EIRL</span>
         </p>
       </footer>

@@ -1,7 +1,8 @@
 "use client";
 
-import { Loader2, X } from "lucide-react";
-import { useState } from "react";
+import { ImagePlus, Loader2, Trash2, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { FotoProducto } from "@/components/ui/FotoProducto";
 import type { Categoria, Producto } from "@/lib/types";
 
 export interface DatosProducto {
@@ -28,6 +29,27 @@ const lista = (s: string) =>
     .map((x) => x.trim().toLowerCase())
     .filter(Boolean);
 
+const LADO_MAX = 1200;
+
+/** Reduce la foto en el navegador (máx. 1200 px, WEBP/JPG) para que suba rápido y pese poco. */
+async function comprimir(archivo: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(archivo);
+  const escala = Math.min(1, LADO_MAX / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * escala);
+  canvas.height = Math.round(bitmap.height * escala);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("sin canvas");
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const aBlob = (tipo: string) => new Promise<Blob | null>((ok) => canvas.toBlob(ok, tipo, 0.82));
+  const webp = await aBlob("image/webp");
+  if (webp && webp.type === "image/webp") return webp;
+  const jpg = await aBlob("image/jpeg");
+  if (!jpg) throw new Error("no se pudo convertir");
+  return jpg;
+}
+
 export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Props) {
   const [nombre, setNombre] = useState(inicial?.nombre ?? "");
   const [categoria, setCategoria] = useState(inicial?.categoria_id ?? categorias[0]?.id ?? 0);
@@ -39,6 +61,38 @@ export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Pro
   const [disponible, setDisponible] = useState(inicial?.disponible ?? true);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [subiendo, setSubiendo] = useState(false);
+  const [verEnlace, setVerEnlace] = useState(false);
+  const inputFoto = useRef<HTMLInputElement>(null);
+
+  const subirFoto = async (archivo: File | undefined) => {
+    if (!archivo) return;
+    if (!archivo.type.startsWith("image/")) {
+      setError("Elige un archivo de imagen (JPG, PNG o WEBP).");
+      return;
+    }
+    setSubiendo(true);
+    setError(null);
+    try {
+      const blob = await comprimir(archivo).catch(() => archivo);
+      if (blob.size > 4 * 1024 * 1024) throw new Error("La imagen pesa más de 4 MB.");
+      const datos = new FormData();
+      datos.append("foto", blob, blob.type === "image/webp" ? "foto.webp" : "foto.jpg");
+      const res = await fetch("/api/admin/productos/foto", { method: "POST", body: datos });
+      const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (res.status === 401) {
+        window.location.assign("/admin/login?next=/admin");
+        return;
+      }
+      if (!res.ok || !json.url) throw new Error(json.error ?? "No se pudo subir la foto.");
+      setFoto(json.url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo subir la foto.");
+    } finally {
+      setSubiendo(false);
+      if (inputFoto.current) inputFoto.current.value = "";
+    }
+  };
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +108,10 @@ export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Pro
     const url = foto.trim();
     if (url && !/^https?:\/\//i.test(url)) {
       setError("La foto debe ser un enlace que empiece con http:// o https://");
+      return;
+    }
+    if (subiendo) {
+      setError("Espera a que termine de subir la foto.");
       return;
     }
     setGuardando(true);
@@ -100,10 +158,53 @@ export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Pro
           Precio (S/)
           <input className="campo mt-1.5" inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} required placeholder="28.00" />
         </label>
-        <label className="block text-sm font-semibold">
-          Foto (URL)
-          <input className="campo mt-1.5" type="url" value={foto} onChange={(e) => setFoto(e.target.value)} placeholder="https://…" />
-        </label>
+      </div>
+
+      <div className="text-sm font-semibold">
+        Foto del plato
+        <div className="mt-1.5 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <FotoProducto
+            url={foto.trim() || null}
+            nombre={nombre || "Foto del plato"}
+            emoji={categorias.find((c) => c.id === categoria)?.emoji ?? "🍽️"}
+            semilla={inicial?.id ?? 0}
+            className="h-32 w-full shrink-0 rounded-2xl sm:h-28 sm:w-40"
+          />
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={inputFoto}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/*"
+              className="sr-only"
+              id="foto-producto"
+              onChange={(e) => void subirFoto(e.target.files?.[0])}
+            />
+            <label htmlFor="foto-producto" className={`btn-secundario cursor-pointer ${subiendo ? "pointer-events-none opacity-60" : ""}`}>
+              {subiendo ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ImagePlus className="h-4 w-4" aria-hidden />}
+              {subiendo ? "Subiendo…" : foto ? "Cambiar foto" : "Subir foto"}
+            </label>
+            {foto && !subiendo && (
+              <button type="button" onClick={() => setFoto("")} className="btn-secundario">
+                <Trash2 className="h-4 w-4" aria-hidden />
+                Quitar
+              </button>
+            )}
+            <button type="button" onClick={() => setVerEnlace((v) => !v)} className="min-h-[44px] px-2 text-sm font-medium text-algarrobo-500 underline">
+              {verEnlace ? "Ocultar enlace" : "Usar un enlace"}
+            </button>
+          </div>
+        </div>
+        <p className="mt-1.5 font-normal text-algarrobo-500">JPG, PNG o WEBP. Desde el celular puedes tomarla con la cámara.</p>
+        {verEnlace && (
+          <input
+            className="campo mt-2"
+            type="url"
+            value={foto}
+            onChange={(e) => setFoto(e.target.value)}
+            placeholder="https://… (enlace directo a la imagen, termina en .jpg/.png/.webp)"
+            aria-label="Enlace de la foto"
+          />
+        )}
       </div>
 
       <label className="block text-sm font-semibold">
@@ -137,7 +238,7 @@ export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Pro
         <button type="button" onClick={onCancelar} className="btn-secundario">
           Cancelar
         </button>
-        <button type="submit" disabled={guardando} className="btn-primario">
+        <button type="submit" disabled={guardando || subiendo} className="btn-primario">
           {guardando && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
           Guardar
         </button>
