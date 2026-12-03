@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-arena-50 text-algarrobo-900 font-sans antialiased;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-ceviche-600 ring-offset-2 ring-offset-arena-50;
+  }
+}
+
+@layer components {
+  .btn-primario {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-ceviche-600 px-5 font-semibold text-white shadow-boton transition hover:bg-ceviche-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-secundario {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-arena-300 bg-white px-5 font-semibold text-algarrobo-800 transition hover:bg-arena-100 active:scale-[0.98] disabled:opacity-50;
+  }
+  .chip {
+    @apply inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-ceviche-200 bg-white px-4 text-sm font-semibold text-ceviche-700 transition hover:bg-ceviche-50 active:scale-[0.97];
+  }
+  .campo {
+    @apply min-h-[44px] w-full rounded-card border border-arena-300 bg-white px-4 text-algarrobo-900 placeholder:text-algarrobo-400 focus:border-ceviche-500;
+  }
+  .tarjeta {
+    @apply rounded-card border border-arena-200 bg-white shadow-calida;
+  }
+}
+
+@layer utilities {
+  .sin-scrollbar {
+    scrollbar-width: none;
+  }
+  .sin-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .pb-seguro {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Puntos de "escribiendo…" */
+.punto {
+  animation: rebote 1.2s infinite ease-in-out;
+}
+.punto:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.punto:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes rebote {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+
+/* Confeti mínimo al confirmar */
+.confeti {
+  position: absolute;
+  top: -10px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  animation: caer 1.6s ease-in forwards;
+}
+@keyframes caer {
+  to { transform: translateY(110vh) rotate(540deg); opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .confeti { display: none; }
+}
