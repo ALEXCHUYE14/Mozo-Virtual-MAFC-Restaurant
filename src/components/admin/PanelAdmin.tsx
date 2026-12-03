@@ -17,6 +17,12 @@ interface Config {
 
 const MESA = process.env.NEXT_PUBLIC_MESA_DEMO ?? "4";
 
+/** Si la sesión venció, vuelve al login en vez de mostrar errores raros. */
+function revisarSesion(res: Response | null): Response | null {
+  if (res?.status === 401) window.location.href = "/admin/login?next=/admin";
+  return res;
+}
+
 export function PanelAdmin() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
@@ -28,8 +34,8 @@ export function PanelAdmin() {
 
   const cargar = useCallback(async () => {
     const [p, c] = await Promise.all([
-      fetch("/api/admin/productos", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-      fetch("/api/admin/config", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/admin/productos", { cache: "no-store" }).then((r) => (revisarSesion(r)?.ok ? r.json() : null)),
+      fetch("/api/admin/config", { cache: "no-store" }).then((r) => (revisarSesion(r)?.ok ? r.json() : null)),
     ]).catch(() => [null, null] as const);
     if (p) {
       const d = p as { productos: Producto[]; categorias: Categoria[] };
@@ -55,11 +61,13 @@ export function PanelAdmin() {
     if (!config) return;
     const nuevo = !config.forzarReglas;
     setConfig({ ...config, forzarReglas: nuevo });
-    const res = await fetch("/api/admin/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ forzarReglas: nuevo }),
-    }).catch(() => null);
+    const res = revisarSesion(
+      await fetch("/api/admin/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ forzarReglas: nuevo }),
+      }).catch(() => null),
+    );
     if (!res?.ok) {
       setConfig({ ...config, forzarReglas: !nuevo });
       setMensaje({ tipo: "error", texto: "No se pudo cambiar el modo." });
@@ -68,18 +76,20 @@ export function PanelAdmin() {
 
   const reiniciar = async () => {
     setConfirmarReinicio(false);
-    const res = await fetch("/api/admin/reiniciar", { method: "POST" }).catch(() => null);
+    const res = revisarSesion(await fetch("/api/admin/reiniciar", { method: "POST" }).catch(() => null));
     setMensaje(res?.ok ? { tipo: "ok", texto: "Demo reiniciada. ¡Todo limpio para sustentar! ✨" } : { tipo: "error", texto: "No se pudo reiniciar." });
   };
 
   const guardar = async (datos: DatosProducto): Promise<string | null> => {
     const esNuevo = editando === "nuevo";
     const url = esNuevo ? "/api/admin/productos" : `/api/admin/productos/${(editando as Producto).id}`;
-    const res = await fetch(url, {
-      method: esNuevo ? "POST" : "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(datos),
-    }).catch(() => null);
+    const res = revisarSesion(
+      await fetch(url, {
+        method: esNuevo ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(datos),
+      }).catch(() => null),
+    );
     if (!res?.ok) {
       const d = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
       return d?.error ?? "No se pudo guardar.";
@@ -92,16 +102,23 @@ export function PanelAdmin() {
 
   const alternarDisponible = async (p: Producto) => {
     setProductos((ps) => ps.map((x) => (x.id === p.id ? { ...x, disponible: !x.disponible } : x)));
-    const res = await fetch(`/api/admin/productos/${p.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ disponible: !p.disponible }),
-    }).catch(() => null);
-    if (!res?.ok) void cargar();
+    const res = revisarSesion(
+      await fetch(`/api/admin/productos/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disponible: !p.disponible }),
+      }).catch(() => null),
+    );
+    if (!res?.ok) {
+      setMensaje({ tipo: "error", texto: "No se pudo cambiar la disponibilidad." });
+      void cargar();
+    }
   };
 
   const eliminar = async (p: Producto) => {
-    const res = await fetch(`/api/admin/productos/${p.id}`, { method: "DELETE" }).catch(() => null);
+    if (!window.confirm(`¿Eliminar «${p.nombre}» de la carta? No se puede deshacer.`)) return;
+    if (editando !== null && editando !== "nuevo" && editando.id === p.id) setEditando(null);
+    const res = revisarSesion(await fetch(`/api/admin/productos/${p.id}`, { method: "DELETE" }).catch(() => null));
     const d = (await res?.json().catch(() => ({}))) as { oculto?: boolean } | undefined;
     setMensaje(
       res?.ok
@@ -118,11 +135,11 @@ export function PanelAdmin() {
   ];
 
   return (
-    <div className="mx-auto min-h-dvh max-w-5xl px-5 py-8">
+    <div className="mx-auto min-h-dvh max-w-5xl px-4 py-6 sm:px-5 sm:py-8">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <Logo />
-          <h1 className="mt-3 font-display text-3xl font-semibold">Administración</h1>
+          <h1 className="mt-3 font-display text-2xl font-semibold sm:text-3xl">Administración</h1>
         </div>
         <div className="flex flex-wrap gap-2">
           {enlaces.map(({ href, texto, Icono }) => (
@@ -143,7 +160,7 @@ export function PanelAdmin() {
       {mensaje && (
         <p
           role="status"
-          className={`fixed inset-x-0 top-4 z-50 mx-auto w-fit rounded-full px-5 py-2.5 font-semibold shadow-calida-lg ${
+          className={`fixed inset-x-4 top-4 z-50 mx-auto w-fit max-w-md rounded-full px-5 py-2.5 text-center font-semibold shadow-calida-lg ${
             mensaje.tipo === "ok" ? "bg-lima-700 text-white" : "bg-ambar-500 text-algarrobo-900"
           }`}
         >
@@ -210,7 +227,7 @@ export function PanelAdmin() {
 
       {/* Carta */}
       <section className="mt-10" aria-labelledby="titulo-carta">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="titulo-carta" className="font-display text-2xl font-semibold">
             Carta <span className="text-base font-normal text-algarrobo-500">({productos.length} productos)</span>
           </h2>
@@ -240,11 +257,12 @@ export function PanelAdmin() {
             <li className="tarjeta p-8 text-center text-algarrobo-500">Aún no hay productos. Ejecuta el SQL de la carpeta supabase o crea uno.</li>
           )}
           {productos.map((p) => (
-            <li key={p.id} className={`tarjeta flex items-center gap-4 p-3 ${p.disponible ? "" : "opacity-60"}`}>
-              <FotoProducto url={p.foto_url} nombre={p.nombre} emoji={p.categoria?.emoji ?? "🍽️"} semilla={p.id} className="h-14 w-14 shrink-0 rounded-xl text-2xl" />
+            <li key={p.id} className={`tarjeta flex items-center gap-2 p-2.5 sm:gap-4 sm:p-3 ${p.disponible ? "" : "opacity-60"}`}>
+              <FotoProducto url={p.foto_url} nombre={p.nombre} emoji={p.categoria?.emoji ?? "🍽️"} semilla={p.id} className="h-12 w-12 shrink-0 rounded-xl text-2xl sm:h-14 sm:w-14" />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">{p.nombre}</p>
                 <p className="truncate text-sm text-algarrobo-500">
+                  <span className="font-semibold text-algarrobo-700 sm:hidden">{formatoSoles(p.precio)} · </span>
                   {p.categoria?.nombre} · {p.etiquetas.join(", ") || "sin etiquetas"}
                 </p>
               </div>

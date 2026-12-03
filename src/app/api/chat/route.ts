@@ -4,9 +4,10 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 import { obtenerCarta } from "@/lib/catalogo";
 import { responderConReglas } from "@/lib/reglas";
 import { modeloIA, responderConIA, TIMEOUT_IA_MS } from "@/lib/ia";
-import { crearPedido, derivarAHumano, ErrorPedido, guardarMensaje, modoReglasForzado } from "@/lib/pedidos";
+import { conversacionDeMesa, crearPedido, derivarAHumano, ErrorPedido, guardarMensaje, modoReglasForzado } from "@/lib/pedidos";
+import { ipCliente, permitir } from "@/lib/limite";
 import { chatSchema } from "@/lib/validacion";
-import type { DecisionBot, PedidoCreado, RespuestaChat, Via } from "@/lib/types";
+import type { DecisionBot, ItemCarrito, PedidoCreado, RespuestaChat, Via } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,19 +31,50 @@ function conTimeout<T>(promesa: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/** Historial apto para la IA: empieza con "user" y alterna roles (Gemini/Claude lo exigen). */
+function historialParaIA(filas: Array<{ rol: string; contenido: string }>): ModelMessage[] {
+  const salida: ModelMessage[] = [];
+  for (const m of filas) {
+    const role = m.rol === "user" ? "user" : "assistant";
+    if (salida.length === 0 && role !== "user") continue;
+    const previo = salida[salida.length - 1];
+    if (previo && previo.role === role && typeof previo.content === "string") {
+      previo.content = `${previo.content}\n${m.contenido}`;
+      continue;
+    }
+    salida.push(role === "user" ? { role: "user", content: m.contenido } : { role: "assistant", content: m.contenido });
+  }
+  // El mensaje nuevo se envía como "user": el historial debe terminar en "assistant"
+  while (salida.length && salida[salida.length - 1]?.role === "user") salida.pop();
+  return salida;
+}
+
 export async function POST(req: Request) {
+  if (!permitir(`chat:${ipCliente(req)}`, 40, 60_000)) {
+    return NextResponse.json({ error: "Vas muy rápido 😅. Espera unos segundos y vuelve a escribir." }, { status: 429 });
+  }
   const cuerpo: unknown = await req.json().catch(() => null);
   const parsed = chatSchema.safeParse(cuerpo);
   if (!parsed.success) {
     return NextResponse.json({ error: "Mensaje inválido" }, { status: 400 });
   }
   const { conversacionId, mesa, mensaje, carrito } = parsed.data;
+
+  try {
+    return await atender(conversacionId, mesa, mensaje, carrito);
+  } catch (e) {
+    console.error("[mozo-virtual] /api/chat:", e);
+    return NextResponse.json({ error: "Tuvimos un problema. Intenta de nuevo en un momento." }, { status: 500 });
+  }
+}
+
+async function atender(conversacionId: string, mesa: number, mensaje: string, carrito: ItemCarrito[]) {
   const db = supabaseAdmin();
 
-  // Conversación válida + rate limit
+  // Conversación válida (de ESTA mesa) + rate limit
   const haceUnMinuto = new Date(Date.now() - 60_000).toISOString();
   const [conv, recientes] = await Promise.all([
-    db.from("conversaciones").select("id, mesa").eq("id", conversacionId).maybeSingle(),
+    conversacionDeMesa(conversacionId, mesa),
     db
       .from("mensajes")
       .select("id", { count: "exact", head: true })
@@ -50,8 +82,8 @@ export async function POST(req: Request) {
       .eq("rol", "user")
       .gte("created_at", haceUnMinuto),
   ]);
-  if (!conv.data) {
-    return NextResponse.json({ error: "Conversación no encontrada" }, { status: 404 });
+  if (!conv) {
+    return NextResponse.json({ error: "Tu sesión expiró. Recarga la página para seguir conversando." }, { status: 404 });
   }
   if ((recientes.count ?? 0) >= LIMITE_POR_MINUTO) {
     return NextResponse.json(
@@ -73,9 +105,11 @@ export async function POST(req: Request) {
   ]);
   await guardarMensaje(conversacionId, "user", mensaje);
 
-  const historial: ModelMessage[] = ((historialRes.data ?? []) as Array<{ rol: string; contenido: string }>)
-    .reverse()
-    .map((m) => (m.rol === "user" ? { role: "user", content: m.contenido } : { role: "assistant", content: m.contenido }));
+  const historial = historialParaIA(((historialRes.data ?? []) as Array<{ rol: string; contenido: string }>).reverse());
+
+  // Solo productos que siguen en la carta (evita totales con ítems ya retirados)
+  const idsCarta = new Set(carta.map((p) => p.id));
+  const carritoValido = carrito.filter((i) => idsCarta.has(i.producto_id));
 
   const inicio = performance.now();
   let decision: DecisionBot;
@@ -85,17 +119,17 @@ export async function POST(req: Request) {
     const control = new AbortController();
     try {
       decision = await conTimeout(
-        responderConIA({ mensaje, historial, carta, carrito, mesa, signal: control.signal }),
+        responderConIA({ mensaje, historial, carta, carrito: carritoValido, mesa, signal: control.signal }),
         TIMEOUT_IA_MS,
       );
       via = "ia";
     } catch (e) {
       control.abort();
       console.warn("[mozo-virtual] IA no disponible, uso modo reglas:", e instanceof Error ? e.message : e);
-      decision = responderConReglas(mensaje, carta, carrito);
+      decision = responderConReglas(mensaje, carta, carritoValido);
     }
   } else {
-    decision = responderConReglas(mensaje, carta, carrito);
+    decision = responderConReglas(mensaje, carta, carritoValido);
   }
 
   // Efectos en la BD (los ejecuta SIEMPRE el servidor, nunca la IA)
@@ -105,7 +139,7 @@ export async function POST(req: Request) {
 
   if (decision.confirmar) {
     try {
-      pedido = await crearPedido(mesa, conversacionId, [...carrito, ...decision.agregar]);
+      pedido = await crearPedido(mesa, conversacionId, [...carritoValido, ...decision.agregar]);
       agregar = [];
     } catch (e) {
       texto = e instanceof ErrorPedido ? e.message : "No pudimos enviar tu pedido. Intenta de nuevo, por favor.";

@@ -23,11 +23,22 @@ function leerSesion(clave: string): string | null {
     return null;
   }
 }
-function guardarSesion(clave: string, valor: string): void {
+function guardarSesion(clave: string, valor: string | null): void {
   try {
-    window.sessionStorage.setItem(clave, valor);
+    if (valor) window.sessionStorage.setItem(clave, valor);
+    else window.sessionStorage.removeItem(clave);
   } catch {
     /* modo privado: seguimos sin persistir */
+  }
+}
+
+/** Error con el código HTTP, para reaccionar a sesiones vencidas (404/409). */
+class ErrorHttp extends Error {
+  constructor(
+    mensaje: string,
+    readonly estado: number,
+  ) {
+    super(mensaje);
   }
 }
 
@@ -70,15 +81,20 @@ export function ChatMesa({ mesa }: { mesa: number }) {
 
   const finRef = useRef<HTMLLIElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const ocupadoRef = useRef(false); // evita envíos dobles (doble toque / Enter repetido)
 
   // Iniciar o recuperar conversación
-  const iniciar = useCallback(async () => {
+  const iniciar = useCallback(async (reiniciar = false) => {
     setErrorInicio(false);
+    if (reiniciar) {
+      guardarSesion(claveSesion, null);
+      setConversacionId(null);
+    }
     try {
       const res = await fetch("/api/conversacion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mesa, conversacionId: leerSesion(claveSesion) }),
+        body: JSON.stringify({ mesa, conversacionId: reiniciar ? null : leerSesion(claveSesion) }),
       });
       if (!res.ok) throw new Error();
       const data = (await res.json()) as { id: string };
@@ -114,12 +130,13 @@ export function ChatMesa({ mesa }: { mesa: number }) {
 
   const enviar = useCallback(
     async (contenido: string) => {
-      const limpio = contenido.trim();
-      if (!limpio || escribiendo) return;
+      const limpio = contenido.trim().slice(0, 500);
+      if (!limpio || ocupadoRef.current) return;
       if (!conversacionId) {
         setAviso("Conectando con el mozo virtual…");
         return;
       }
+      ocupadoRef.current = true;
       setTexto("");
       setMensajes((m) => [...m, { id: uid(), rol: "user", texto: limpio }]);
       setEscribiendo(true);
@@ -132,7 +149,7 @@ export function ChatMesa({ mesa }: { mesa: number }) {
         });
         if (!res.ok) {
           const err = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(err.error ?? "Error");
+          throw new ErrorHttp(err.error ?? "Error", res.status);
         }
         const data = (await res.json()) as RespuestaChat;
         recordar(data.productos);
@@ -150,16 +167,20 @@ export function ChatMesa({ mesa }: { mesa: number }) {
           { id: uid(), rol: "bot", texto: data.texto, productos: data.productos, quickReplies: data.quickReplies, via: data.via },
         ]);
       } catch (e) {
-        const msg = e instanceof Error && e.message !== "Error" && e.message !== "Failed to fetch"
+        // Conversación vencida (p. ej. se reinició la demo): se abre una nueva
+        if (e instanceof ErrorHttp && e.estado === 404) void iniciar(true);
+        const msg = e instanceof ErrorHttp && e.message !== "Error"
           ? e.message
           : "Se me cortó la señal 📶. ¿Me lo repites?";
-        setMensajes((m) => [...m, { id: uid(), rol: "bot", texto: msg, error: true, quickReplies: [limpio] }]);
+        setMensajes((m) => [...m, { id: uid(), rol: "bot", texto: msg, error: true, quickReplies: [limpio.slice(0, 60)] }]);
       } finally {
+        ocupadoRef.current = false;
         setEscribiendo(false);
-        inputRef.current?.focus();
+        // En móvil no se reabre el teclado solo (tapaba la respuesta)
+        if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
       }
     },
-    [escribiendo, conversacionId, mesa, carrito, recordar],
+    [conversacionId, mesa, carrito, recordar, iniciar],
   );
 
   const agregarDesdeTarjeta = useCallback(
@@ -185,7 +206,12 @@ export function ChatMesa({ mesa }: { mesa: number }) {
   }, []);
 
   const confirmarPedido = useCallback(async () => {
-    if (carrito.length === 0) return;
+    if (carrito.length === 0 || ocupadoRef.current) return;
+    if (!conversacionId) {
+      setErrorPedido("Conectando con el restaurante… inténtalo en un momento.");
+      return;
+    }
+    ocupadoRef.current = true;
     setEnviandoPedido(true);
     setErrorPedido(null);
     try {
@@ -194,7 +220,8 @@ export function ChatMesa({ mesa }: { mesa: number }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversacionId, mesa, items: carrito }),
       });
-      const data = (await res.json()) as { pedido?: PedidoCreado; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { pedido?: PedidoCreado; error?: string };
+      if (res.status === 409) void iniciar(true);
       if (!res.ok || !data.pedido) throw new Error(data.error ?? "No pudimos enviar tu pedido.");
       const pedido = data.pedido;
       setCarrito([]);
@@ -210,20 +237,25 @@ export function ChatMesa({ mesa }: { mesa: number }) {
         },
       ]);
     } catch (e) {
-      setErrorPedido(e instanceof Error ? e.message : "No pudimos enviar tu pedido.");
+      setErrorPedido(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "No pudimos enviar tu pedido. Revisa tu conexión.");
     } finally {
+      ocupadoRef.current = false;
       setEnviandoPedido(false);
     }
-  }, [carrito, conversacionId, mesa]);
+  }, [carrito, conversacionId, mesa, iniciar]);
+
+  const cerrarHoja = useCallback(() => setHojaAbierta(false), []);
+  const cerrarExito = useCallback(() => setPedidoExito(null), []);
 
   const cantidadTotal = carrito.reduce((s, i) => s + i.cantidad, 0);
   const totalCarrito = carrito.reduce((s, i) => s + (catalogo.get(i.producto_id)?.precio ?? 0) * i.cantidad, 0);
   const ultimoBot = [...mensajes].reverse().find((m) => m.rol === "bot")?.id;
 
   return (
-    <div className="mx-auto flex h-dvh max-w-md flex-col bg-arena-50">
+    <div className="min-h-dvh bg-arena-100 md:px-6 md:py-6">
+    <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-arena-50 md:h-[calc(100dvh-3rem)] md:max-w-2xl md:rounded-[28px] md:border md:border-arena-200 md:shadow-calida-lg lg:max-w-3xl">
       {/* Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-arena-200 bg-arena-50/95 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-arena-200 bg-arena-50/95 px-4 py-3 backdrop-blur md:px-6">
         <div>
           <Logo tamano="sm" />
           <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-lima-700">
@@ -231,7 +263,7 @@ export function ChatMesa({ mesa }: { mesa: number }) {
             {conversacionId ? "En línea · responde al instante" : "Conectando…"}
           </p>
         </div>
-        <span className="rounded-full bg-algarrobo-900 px-3.5 py-1.5 text-sm font-bold text-arena-50">Mesa {mesa}</span>
+        <span className="shrink-0 rounded-full bg-algarrobo-900 px-3.5 py-1.5 text-sm font-bold text-arena-50">Mesa {mesa}</span>
       </header>
 
       {mozoEnCamino && (
@@ -250,7 +282,7 @@ export function ChatMesa({ mesa }: { mesa: number }) {
       )}
 
       {/* Mensajes */}
-      <main className="flex-1 overflow-y-auto px-4 pb-4 pt-4">
+      <main className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-4 md:px-6">
         <ol className="space-y-4" aria-live="polite" aria-relevant="additions" aria-label="Conversación">
           {mensajes.map((m) => (
             <Burbuja
@@ -275,7 +307,7 @@ export function ChatMesa({ mesa }: { mesa: number }) {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="pointer-events-none fixed inset-x-0 top-20 z-40 mx-auto w-fit rounded-full bg-algarrobo-900 px-4 py-2 text-sm font-semibold text-arena-50 shadow-calida-lg"
+            className="pointer-events-none fixed inset-x-4 top-20 z-40 mx-auto w-fit max-w-sm rounded-full text-center bg-algarrobo-900 px-4 py-2 text-sm font-semibold text-arena-50 shadow-calida-lg"
           >
             {aviso}
           </motion.p>
@@ -283,7 +315,7 @@ export function ChatMesa({ mesa }: { mesa: number }) {
       </AnimatePresence>
 
       {/* Barra inferior */}
-      <div className="pb-seguro border-t border-arena-200 bg-arena-50 px-4 pt-3">
+      <div className="pb-seguro border-t border-arena-200 bg-arena-50 px-4 pt-3 md:px-6">
         <AnimatePresence>
           {cantidadTotal > 0 && (
             <motion.button
@@ -294,11 +326,11 @@ export function ChatMesa({ mesa }: { mesa: number }) {
               exit={{ opacity: 0, y: 10 }}
               className="mb-3 flex min-h-[52px] w-full items-center justify-between rounded-full bg-algarrobo-900 px-5 text-arena-50 shadow-calida-lg"
             >
-              <span className="flex items-center gap-2 font-semibold">
+              <span className="flex min-w-0 items-center gap-2 font-semibold">
                 <ShoppingBag className="h-5 w-5" aria-hidden />
                 {pluralizar(cantidadTotal, "producto", "productos")} · {formatoSoles(totalCarrito)}
               </span>
-              <span className="text-sm font-bold text-ceviche-200">Ver pedido →</span>
+              <span className="shrink-0 text-sm font-bold text-ceviche-200">Ver pedido →</span>
             </motion.button>
           )}
         </AnimatePresence>
@@ -342,15 +374,16 @@ export function ChatMesa({ mesa }: { mesa: number }) {
         catalogo={catalogo}
         enviando={enviandoPedido}
         error={errorPedido}
-        onCerrar={() => setHojaAbierta(false)}
+        onCerrar={cerrarHoja}
         onCambiar={cambiarCantidad}
         onQuitar={quitar}
         onConfirmar={() => void confirmarPedido()}
       />
 
       <AnimatePresence>
-        {pedidoExito && <PantallaExito pedido={pedidoExito} onCerrar={() => setPedidoExito(null)} />}
+        {pedidoExito && <PantallaExito pedido={pedidoExito} onCerrar={cerrarExito} />}
       </AnimatePresence>
+    </div>
     </div>
   );
 }

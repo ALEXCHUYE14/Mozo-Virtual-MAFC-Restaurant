@@ -3,15 +3,23 @@ import { notFound } from "next/navigation";
 import { ChatMesa } from "@/components/chat/ChatMesa";
 
 interface Props {
-  params: { numero: string };
+  params: Promise<{ numero: string }>;
 }
 
-export function generateMetadata({ params }: Props): Metadata {
-  return { title: `Mesa ${params.numero} · Mozo Virtual` };
+/** Solo acepta "1" a "200" (sin ceros a la izquierda, decimales ni hexadecimales). */
+function mesaValida(valor: string): number | null {
+  if (!/^[1-9]\d{0,2}$/.test(valor)) return null;
+  const n = Number(valor);
+  return n >= 1 && n <= 200 ? n : null;
 }
 
-export default function PaginaMesa({ params }: Props) {
-  const mesa = Number(params.numero);
-  if (!Number.isInteger(mesa) || mesa < 1 || mesa > 200) notFound();
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const mesa = mesaValida((await params).numero);
+  return { title: mesa ? `Mesa ${mesa} · Mozo Virtual` : "Mozo Virtual" };
+}
+
+export default async function PaginaMesa({ params }: Props) {
+  const mesa = mesaValida((await params).numero);
+  if (!mesa) notFound();
   return <ChatMesa mesa={mesa} />;
 }

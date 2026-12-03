@@ -22,15 +22,27 @@ interface Props {
 export function HojaCarrito({ abierta, items, catalogo, enviando, error, onCerrar, onCambiar, onQuitar, onConfirmar }: Props) {
   const reducir = useReducedMotion();
   const cerrarRef = useRef<HTMLButtonElement>(null);
+  const onCerrarRef = useRef(onCerrar);
+  useEffect(() => {
+    onCerrarRef.current = onCerrar;
+  }, [onCerrar]);
   const total = items.reduce((s, it) => s + (catalogo.get(it.producto_id)?.precio ?? 0) * it.cantidad, 0);
 
+  // Solo al abrir: foco en "Cerrar", Escape cierra y el fondo no se desplaza
   useEffect(() => {
     if (!abierta) return;
     cerrarRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCerrar();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCerrarRef.current();
+    };
+    const overflowPrevio = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [abierta, onCerrar]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflowPrevio;
+    };
+  }, [abierta]);
 
   return (
     <AnimatePresence>
@@ -48,13 +60,13 @@ export function HojaCarrito({ abierta, items, catalogo, enviando, error, onCerra
             role="dialog"
             aria-modal="true"
             aria-labelledby="titulo-carrito"
-            className="pb-seguro fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85dvh] max-w-md flex-col rounded-t-[28px] bg-arena-50 shadow-calida-lg"
+            className="pb-seguro fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[85dvh] max-w-md flex-col rounded-t-[28px] bg-arena-50 shadow-calida-lg md:bottom-6 md:max-h-[80dvh] md:max-w-lg md:rounded-[28px] md:pb-5"
             initial={reducir ? { opacity: 0 } : { y: "100%" }}
             animate={reducir ? { opacity: 1 } : { y: 0 }}
             exit={reducir ? { opacity: 0 } : { y: "100%" }}
             transition={{ type: "spring", damping: 30, stiffness: 320 }}
           >
-            <div className="mx-auto mt-2.5 h-1.5 w-12 rounded-full bg-arena-300" aria-hidden />
+            <div className="mx-auto mt-2.5 h-1.5 w-12 rounded-full bg-arena-300 md:hidden" aria-hidden />
             <header className="flex items-center justify-between px-5 pb-2 pt-3">
               <h2 id="titulo-carrito" className="font-display text-2xl font-semibold">
                 Tu pedido
@@ -79,10 +91,10 @@ export function HojaCarrito({ abierta, items, catalogo, enviando, error, onCerra
                     <li key={it.producto_id} className="tarjeta flex items-center gap-3 p-2.5">
                       <FotoProducto url={p.foto_url} nombre={p.nombre} emoji={p.emoji} semilla={p.id} className="h-14 w-14 shrink-0 rounded-xl" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold">{p.nombre}</p>
+                        <p className="line-clamp-2 text-sm font-bold leading-snug">{p.nombre}</p>
                         <p className="text-sm text-algarrobo-500">{formatoSoles(p.precio * it.cantidad)}</p>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
                         {it.cantidad === 1 ? (
                           <button type="button" onClick={() => onQuitar(it.producto_id)} className="grid h-11 w-11 place-items-center rounded-full text-ceviche-700 hover:bg-ceviche-50" aria-label={`Quitar ${p.nombre}`}>
                             <Trash2 className="h-4 w-4" aria-hidden />
@@ -114,7 +126,7 @@ export function HojaCarrito({ abierta, items, catalogo, enviando, error, onCerra
                 )}
                 <div className="flex items-baseline justify-between">
                   <span className="text-algarrobo-600">Total</span>
-                  <span className="font-display text-3xl font-semibold tabular-nums">{formatoSoles(total)}</span>
+                  <span className="font-display text-2xl font-semibold tabular-nums sm:text-3xl">{formatoSoles(total)}</span>
                 </div>
                 <button type="button" onClick={onConfirmar} disabled={enviando} className="btn-primario mt-4 h-14 w-full text-base">
                   {enviando ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : null}

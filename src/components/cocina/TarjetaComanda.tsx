@@ -39,12 +39,12 @@ export function TarjetaComanda({ comanda, ahora, nueva, onAvanzar }: Props) {
       animate={{ opacity: 1, x: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ type: "spring", damping: 22, stiffness: 260 }}
-      className={`rounded-card bg-white p-4 text-algarrobo-900 shadow-calida-lg ${nueva ? "animate-llegada ring-4 ring-ambar-500" : ""}`}
+      className={`min-w-0 rounded-card bg-white p-3 text-algarrobo-900 shadow-calida-lg lg:p-4 ${nueva ? "animate-llegada ring-4 ring-ambar-500" : ""}`}
       aria-label={`Comanda ${comanda.numero}, mesa ${comanda.mesa}`}
     >
-      <header className="flex items-start justify-between gap-2">
+      <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="font-display text-3xl font-semibold leading-none">#{comanda.numero}</p>
+          <p className="font-display text-2xl font-semibold leading-none lg:text-3xl">#{comanda.numero}</p>
           <p className="mt-1 text-lg font-bold text-ceviche-700">Mesa {comanda.mesa}</p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
@@ -64,7 +64,7 @@ export function TarjetaComanda({ comanda, ahora, nueva, onAvanzar }: Props) {
 
       <ul className="mt-3 space-y-1.5 border-t border-dashed border-arena-300 pt-3">
         {comanda.items.map((it) => (
-          <li key={it.id} className="text-lg leading-snug">
+          <li key={it.id} className="break-words text-base leading-snug lg:text-lg">
             <span className="mr-2 inline-block min-w-[2ch] font-bold text-ceviche-700">{it.cantidad}×</span>
             <span className="font-semibold">{it.nombre}</span>
             {it.nota && <span className="block pl-8 text-sm italic text-ambar-700">“{it.nota}”</span>}

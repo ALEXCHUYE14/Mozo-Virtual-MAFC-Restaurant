@@ -23,6 +23,9 @@ export async function POST(req: Request) {
   const { error } = await supabaseAdmin()
     .from("config")
     .upsert({ clave: "forzar_reglas", valor: parsed.data.forzarReglas });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("[mozo-virtual] admin:", error.message);
+    return NextResponse.json({ error: "No se pudo completar la operación." }, { status: 500 });
+  }
   return NextResponse.json({ ok: true });
 }

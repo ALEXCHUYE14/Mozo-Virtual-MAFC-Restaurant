@@ -5,6 +5,12 @@ export const runtime = "nodejs";
 
 export async function POST() {
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(COOKIE_ADMIN, "", { path: "/", maxAge: 0 });
+  res.cookies.set(COOKIE_ADMIN, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
   return res;
 }

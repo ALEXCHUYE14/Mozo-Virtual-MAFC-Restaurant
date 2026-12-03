@@ -29,12 +29,31 @@ export function TableroCocina() {
   const conocidas = useRef<Set<string> | null>(null);
   const solicitudesConocidas = useRef<Set<number> | null>(null);
   const sonidoRef = useRef(false);
-  sonidoRef.current = sonido;
+  useEffect(() => {
+    sonidoRef.current = sonido;
+  }, [sonido]);
   const cargandoRef = useRef(false);
+  const pendienteRef = useRef(false); // llegó un aviso mientras se cargaba
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const montadoRef = useRef(true);
 
-  const cargar = useCallback(async () => {
-    if (cargandoRef.current) return;
+  useEffect(() => {
+    montadoRef.current = true;
+    const timers = timersRef.current;
+    return () => {
+      montadoRef.current = false;
+      timers.forEach(clearTimeout);
+      timers.clear();
+    };
+  }, []);
+
+  const cargar = useCallback(async (): Promise<void> => {
+    if (cargandoRef.current) {
+      pendienteRef.current = true;
+      return;
+    }
     cargandoRef.current = true;
+    pendienteRef.current = false;
     try {
       const res = await fetch("/api/cocina", { cache: "no-store" });
       if (res.status === 401) {
@@ -51,13 +70,15 @@ export function TableroCocina() {
         if (recien.length) {
           setNuevas((prev) => new Set([...prev, ...recien]));
           if (sonidoRef.current) ding(1);
-          setTimeout(() => {
+          const t = setTimeout(() => {
+            timersRef.current.delete(t);
             setNuevas((prev) => {
               const s = new Set(prev);
               recien.forEach((id) => s.delete(id));
               return s;
             });
           }, 6000);
+          timersRef.current.add(t);
         }
       }
       const idsSol = new Set(data.solicitudes.map((s) => s.id));
@@ -75,6 +96,7 @@ export function TableroCocina() {
     } finally {
       cargandoRef.current = false;
       setCargando(false);
+      if (pendienteRef.current && montadoRef.current) void cargar();
     }
   }, []);
 
@@ -126,14 +148,14 @@ export function TableroCocina() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-algarrobo-900 text-arena-50">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 px-6 py-4">
-        <div className="flex items-center gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6 sm:py-4">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-5">
           <Logo claro />
-          <h1 className="font-display text-3xl font-semibold">Cocina</h1>
+          <h1 className="font-display text-2xl font-semibold sm:text-3xl">Cocina</h1>
           <EstadoConexion estado={estado} oscuro />
         </div>
-        <div className="flex items-center gap-3">
-          <span className="font-mono text-2xl tabular-nums" aria-label="Hora actual">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <span className="font-mono text-lg tabular-nums sm:text-2xl" aria-label="Hora actual">
             {ahora
               ? new Date(ahora).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "America/Lima" })
               : "--:--:--"}
@@ -147,7 +169,8 @@ export function TableroCocina() {
             aria-pressed={sonido}
           >
             {sonido ? <Volume2 className="h-5 w-5" aria-hidden /> : <VolumeX className="h-5 w-5" aria-hidden />}
-            {sonido ? "Sonido activo" : "Activar sonido"}
+            <span className="hidden sm:inline">{sonido ? "Sonido activo" : "Activar sonido"}</span>
+            <span className="sr-only sm:hidden">{sonido ? "Sonido activo" : "Activar sonido"}</span>
           </button>
           <button
             type="button"
@@ -171,11 +194,11 @@ export function TableroCocina() {
             className="overflow-hidden"
             role="alert"
           >
-            <div className="flex items-center justify-between gap-4 bg-ceviche-600 px-6 py-3">
-              <p className="flex items-center gap-3 text-xl font-bold">
-                <BellRing className="h-7 w-7 animate-pulso-suave" aria-hidden />
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-ceviche-600 px-4 py-3 sm:px-6">
+              <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-lg font-bold sm:text-xl">
+                <BellRing className="h-6 w-6 shrink-0 animate-pulso-suave sm:h-7 sm:w-7" aria-hidden />
                 Mesa {s.mesa} solicita atención
-                <span className="text-base font-medium text-ceviche-100">
+                <span className="break-words text-sm font-medium text-ceviche-100 sm:text-base">
                   · {horaCorta(s.created_at)}
                   {s.motivo ? ` · “${s.motivo}”` : ""}
                 </span>
@@ -193,17 +216,17 @@ export function TableroCocina() {
       </AnimatePresence>
 
       {error && (
-        <p className="bg-ambar-500 px-6 py-2 font-semibold text-algarrobo-900" role="alert">
+        <p className="bg-ambar-500 px-4 py-2 font-semibold text-algarrobo-900 sm:px-6" role="alert">
           {error}
         </p>
       )}
 
-      <main className="grid flex-1 grid-cols-1 gap-5 p-6 lg:grid-cols-3">
+      <main className="grid flex-1 grid-cols-1 gap-4 p-3 sm:p-4 md:grid-cols-3 md:gap-3 lg:gap-5 lg:p-6">
         {COLUMNAS.map((col) => {
           const lista = comandas.filter((c) => c.estado === col.estado);
           return (
-            <section key={col.estado} className="flex min-h-[200px] flex-col rounded-[20px] bg-white/5 p-4" aria-labelledby={`col-${col.estado}`}>
-              <h2 id={`col-${col.estado}`} className="mb-4 flex items-center gap-3 text-xl font-bold">
+            <section key={col.estado} className="flex min-h-[160px] min-w-0 flex-col rounded-[20px] bg-white/5 p-3 lg:p-4" aria-labelledby={`col-${col.estado}`}>
+              <h2 id={`col-${col.estado}`} className="mb-3 flex items-center gap-2 text-lg font-bold lg:mb-4 lg:gap-3 lg:text-xl">
                 <span className={`h-3 w-3 rounded-full ${col.color}`} aria-hidden />
                 {col.titulo}
                 <span className="ml-auto rounded-full bg-white/10 px-3 py-0.5 text-base tabular-nums">{lista.length}</span>

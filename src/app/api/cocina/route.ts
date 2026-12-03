@@ -29,7 +29,10 @@ export async function GET() {
       .order("created_at", { ascending: true }),
   ]);
 
-  if (ped.error) return NextResponse.json({ error: ped.error.message }, { status: 500 });
+  if (ped.error || sol.error) {
+    console.error("[mozo-virtual] cocina:", ped.error?.message ?? sol.error?.message);
+    return NextResponse.json({ error: "No se pudieron leer las comandas." }, { status: 500 });
+  }
 
   const comandas: Comanda[] = ((ped.data ?? []) as FilaPedido[]).map((p) => ({
     id: p.id,

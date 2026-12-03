@@ -43,11 +43,21 @@ export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Pro
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
     const p = Number(precio.replace(",", "."));
-    if (!Number.isFinite(p) || p < 0) {
-      setError("Ingresa un precio válido.");
+    if (precio.trim() === "" || !Number.isFinite(p) || p < 0 || p > 9999) {
+      setError("Ingresa un precio válido (de 0 a 9999).");
+      return;
+    }
+    if (!categorias.some((c) => c.id === categoria)) {
+      setError("Elige una categoría.");
+      return;
+    }
+    const url = foto.trim();
+    if (url && !/^https?:\/\//i.test(url)) {
+      setError("La foto debe ser un enlace que empiece con http:// o https://");
       return;
     }
     setGuardando(true);
+    setError(null);
     const err = await onGuardar({
       categoria_id: categoria,
       nombre: nombre.trim(),
@@ -63,9 +73,9 @@ export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Pro
   };
 
   return (
-    <form onSubmit={enviar} className="tarjeta space-y-4 p-5" aria-label={inicial ? "Editar producto" : "Nuevo producto"}>
+    <form onSubmit={enviar} className="tarjeta space-y-4 p-4 sm:p-5" aria-label={inicial ? "Editar producto" : "Nuevo producto"}>
       <div className="flex items-center justify-between">
-        <h3 className="font-display text-xl font-semibold">{inicial ? `Editar: ${inicial.nombre}` : "Nuevo producto"}</h3>
+        <h3 className="min-w-0 truncate font-display text-xl font-semibold">{inicial ? `Editar: ${inicial.nombre}` : "Nuevo producto"}</h3>
         <button type="button" onClick={onCancelar} className="grid h-11 w-11 place-items-center rounded-full hover:bg-arena-100" aria-label="Cancelar">
           <X className="h-5 w-5" aria-hidden />
         </button>
@@ -123,7 +133,7 @@ export function FormProducto({ inicial, categorias, onGuardar, onCancelar }: Pro
         </p>
       )}
 
-      <div className="flex justify-end gap-3">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <button type="button" onClick={onCancelar} className="btn-secundario">
           Cancelar
         </button>

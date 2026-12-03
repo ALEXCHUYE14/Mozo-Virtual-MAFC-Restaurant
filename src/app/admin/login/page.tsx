@@ -5,6 +5,19 @@ import { useState } from "react";
 import { Logo } from "@/components/ui/Logo";
 import { Footer } from "@/components/ui/Footer";
 
+/** Solo permite volver a /admin o /cocina del mismo sitio (evita redirecciones abiertas). */
+function destinoSeguro(destino: string | null): string {
+  if (!destino) return "/admin";
+  try {
+    const url = new URL(destino, window.location.origin);
+    const permitido = /^\/(admin|cocina)(\/|$)/.test(url.pathname) && !url.pathname.startsWith("/admin/login");
+    if (url.origin === window.location.origin && permitido) return url.pathname;
+  } catch {
+    /* destino inválido */
+  }
+  return "/admin";
+}
+
 export default function Login() {
   const [clave, setClave] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,8 +33,7 @@ export default function Login() {
       body: JSON.stringify({ clave }),
     }).catch(() => null);
     if (res?.ok) {
-      const destino = new URLSearchParams(window.location.search).get("next");
-      window.location.href = destino && destino.startsWith("/") && !destino.startsWith("//") ? destino : "/admin";
+      window.location.href = destinoSeguro(new URLSearchParams(window.location.search).get("next"));
       return;
     }
     const data = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
